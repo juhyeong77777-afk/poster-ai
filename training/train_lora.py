@@ -2,21 +2,19 @@
 import argparse, json
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
-MODELS=('Qwen/Qwen2.5-1.5B-Instruct','Qwen/Qwen2.5-7B-Instruct')
+MODELS=('Qwen/Qwen2.5-1.5B-Instruct','Qwen/Qwen2.5-7B-Instruct', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-Coder-3B-Instruct')
 def read_rows(path):
     return [json.loads(line) for line in Path(path).read_text(encoding='utf-8').splitlines() if line.strip()]
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--model',choices=MODELS,default=MODELS[0]);p.add_argument('--output',type=Path,required=True);p.add_argument('--epochs',type=int,choices=[1,2,3],default=1);p.add_argument('--max-length',type=int,choices=[512,1024],default=512);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--model',choices=MODELS,default=MODELS[0]);p.add_argument('--output',type=Path,required=True);p.add_argument('--epochs',type=int,choices=[1,2,3],default=1);p.add_argument('--max-length',type=int,choices=[512,1024],default=512);p.add_argument('--4bit',dest='quantized',action='store_true');p.add_argument('--data',type=Path,default=ROOT/'train.jsonl');args=p.parse_args()
     if args.output.exists(): raise SystemExit('Output exists. Choose a new version directory.')
     import torch
     if not torch.cuda.is_available(): raise SystemExit('A supported CUDA GPU is required for this script. No training started.')
     from transformers import AutoTokenizer,AutoModelForCausalLM,Trainer,TrainingArguments
     from peft import LoraConfig,get_peft_model
     tokenizer=AutoTokenizer.from_pretrained(args.model,trust_remote_code=False)
-    dtype=torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    model=AutoModelForCausalLM.from_pretrained(args.model,torch_dtype=dtype,trust_remote_code=False)
-    model=get_peft_model(model,LoraConfig(r=8,lora_alpha=16,lora_dropout=0.05,target_modules=['q_proj','v_proj'],task_type='CAUSAL_LM'))
-    model.config.use_cache=False
+    from low_vram import load_trainable
+    model,dtype=load_trainable(args.model,args.quantized)
     model.print_trainable_parameters()
     if tokenizer.pad_token_id is None: tokenizer.pad_token=tokenizer.eos_token
     def encode(row):
@@ -24,7 +22,7 @@ def main():
         if full[:len(prefix)]!=prefix: raise ValueError('Unexpected chat template: assistant boundary mismatch')
         if len(full)>args.max_length or len(full)<=len(prefix): raise ValueError('Example exceeds length limit or lacks completion')
         return {'input_ids':full,'attention_mask':[1]*len(full),'labels':[-100]*len(prefix)+full[len(prefix):]}
-    rows=[encode(row) for row in read_rows(ROOT/'train.jsonl')]
+    rows=[encode(row) for row in read_rows(args.data)]
     def collate(batch):
         length=max(len(x['input_ids']) for x in batch)
         pad={'input_ids':tokenizer.pad_token_id,'attention_mask':0,'labels':-100}

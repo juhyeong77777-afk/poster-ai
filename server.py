@@ -10,6 +10,8 @@ from urllib.parse import unquote
 from poster_chat import SYSTEM, chat, message, respond, answer_question
 from poster_library import ingest, catalog, remove, MAX_BYTES
 from poster_video import trim
+from poster_specialist import answer_specialist, PROMPTS
+from poster_video_studio import edit_video
 from poster_reason import solve
 
 PORT = 17842
@@ -56,7 +58,8 @@ class Handler(BaseHTTPRequestHandler):
                                 raise ValueError("파일 전송이 중단됐어.")
                             out.write(chunk)
                             remaining -= len(chunk)
-                    result = trim(source, unquote(self.headers.get("X-Range", "")))
+                    request = unquote(self.headers.get("X-Range", ""))
+                    result = edit_video(source, request) if request.startswith("편집 ") else trim(source, request)
                     with result.open("rb") as video:
                         self.headers_for(200, "video/mp4", result.stat().st_size)
                         shutil.copyfileobj(video, self.wfile)
@@ -85,13 +88,15 @@ class Handler(BaseHTTPRequestHandler):
                        if m["role"] in ("user", "assistant")]
             query = req["question"].strip()
             mode = req["mode"]
-            if not query or mode not in ("chat", "team", "search", "image", "books"):
+            if not query or mode not in ("chat", "team", "search", "image", "books", *PROMPTS):
                 raise ValueError("질문과 모드를 확인해 줘.")
             if mode == "image":
                 encoded = req["image"]
                 if len(base64.b64decode(encoded, validate=True)) > 12*1024**2:
                     raise ValueError("12MB 이하 이미지를 선택해 줘.")
                 answer = chat([message("system", SYSTEM)] + history + [dict(role="user", content=query, images=[encoded])])
+            elif mode in PROMPTS:
+                answer = answer_specialist(chat, SYSTEM, mode, query, history)
             elif mode in ("chat", "team", "books"):
                 answer = answer_question(query, history, deep=mode == "team", books_only=mode == "books")
             else:

@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 from book_corpus import read_books, split_books, token_blocks
 
-MODELS = ('Qwen/Qwen2.5-1.5B-Instruct', 'Qwen/Qwen2.5-7B-Instruct')
+MODELS = ('Qwen/Qwen2.5-1.5B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-Coder-3B-Instruct')
 
 
 def main():
@@ -16,6 +16,7 @@ def main():
     p.add_argument('--length', type=int, choices=(256, 512, 1024), default=512)
     p.add_argument('--epochs', type=int, choices=(1, 2, 3), default=1)
     p.add_argument('--rights-confirmed', action='store_true', help='Only corpus you have rights to use for training.')
+    p.add_argument('--4bit',dest='quantized',action='store_true')
     a = p.parse_args()
     if not a.rights_confirmed:
         p.error('Confirm training rights for every book with --rights-confirmed.')
@@ -35,10 +36,8 @@ def main():
     valid = token_blocks(eval_docs, tok, a.length)
     if len(train) < 8 or not valid:
         raise SystemExit('Corpus is too small for this experiment. Add more books.')
-    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    model = AutoModelForCausalLM.from_pretrained(a.model, torch_dtype=dtype, trust_remote_code=False)
-    model = get_peft_model(model, LoraConfig(r=8, lora_alpha=16, lora_dropout=0.05, target_modules=['q_proj', 'v_proj'], task_type='CAUSAL_LM'))
-    model.config.use_cache = False
+    from low_vram import load_trainable
+    model, dtype = load_trainable(a.model,a.quantized)
     model.print_trainable_parameters()
     def collate(batch):
         n = max(len(x['input_ids']) for x in batch)

@@ -19,3 +19,6 @@ training/holdout.jsonl
 *.pth
 
 book_corpus/
+
+# V6 generated corpora
+training/specialist_*.jsonl

@@ -31,9 +31,9 @@ def message(role, content):
     return {"role": role, "content": content}
 
 
-def chat(messages):
+def chat(messages, model_override=None):
     has_image = any(m.get("images") for m in messages)
-    model = "poster" if has_image else os.getenv("POSTER_TEXT_MODEL", "poster")
+    model = "poster" if has_image else (model_override or os.getenv("POSTER_TEXT_MODEL", "poster"))
     body = {"model": model, "stream": False, "messages": messages, "options": {"num_ctx": 8192, "temperature": 0.25, "num_predict": 2048}}
     req = Request("http://127.0.0.1:11434/api/chat", data=json.dumps(body).encode(),
                   headers={"Content-Type": "application/json"})
