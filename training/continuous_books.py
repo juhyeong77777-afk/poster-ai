@@ -60,6 +60,7 @@ def main():
     p.add_argument('--hours',type=float,default=24)
     p.add_argument('--poll-seconds',type=int,default=300)
     p.add_argument('--rights-confirmed',action='store_true')
+    p.add_argument('--exit-when-empty',action='store_true',help='Exit when all approved books have been attempted (cloud cost control).')
     a=p.parse_args()
     if not a.rights_confirmed: p.error('Confirm rights for every training and evaluation book.')
     if not 0 < a.hours <= 24 or not 15 <= a.poll_seconds <= 3600: p.error('Hours must be 0–24 and poll seconds 15–3600.')
@@ -88,6 +89,9 @@ def main():
             for rec in state['records'].values(): counts[rec['category']]+=1
             item=choose(candidates(root,held|set(state['records'])),counts)
             if item is None:
+                if a.exit_when_empty:
+                    print('No new approved books. Exiting.',flush=True)
+                    break
                 print('No new approved books. Waiting.',flush=True)
                 time.sleep(min(a.poll_seconds,max(0,deadline-time.monotonic())))
                 continue
@@ -108,7 +112,7 @@ def main():
             except subprocess.TimeoutExpired:
                 print('Time limit reached; unfinished book not counted.',flush=True);break
             except subprocess.CalledProcessError:
-                print('Training failed; no completion recorded. Check logs/GPU before restart.',flush=True);break
+                print('Training failed; no completion recorded. Check logs/GPU before restart.',flush=True);return 1
             finally:
                 snapshot.unlink(missing_ok=True)
             report=json.loads((run/'book_training.json').read_text(encoding='utf-8'))
@@ -122,4 +126,4 @@ def main():
     finally:
         lock.rmdir()
 
-if __name__=='__main__': main()
+if __name__=='__main__': raise SystemExit(main())
