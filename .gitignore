@@ -8,3 +8,12 @@ data/
 *.sqlite3
 *.sqlite3-*
 *.log
+
+# Local training outputs and generated datasets
+training_runs/
+training/train.jsonl
+training/holdout.jsonl
+*.safetensors
+*.gguf
+*.pt
+*.pth
