@@ -12,6 +12,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--books', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--eval-books', type=Path, help='Separate fixed evaluation corpus')
+    p.add_argument('--prior-adapter', type=Path, help='Continue training an adapter for the same base model')
     p.add_argument('--model', choices=MODELS, default=MODELS[0])
     p.add_argument('--length', type=int, choices=(256, 512, 1024), default=512)
     p.add_argument('--epochs', type=int, choices=(1, 2, 3), default=1)
@@ -22,7 +24,16 @@ def main():
         p.error('Confirm training rights for every book with --rights-confirmed.')
     if a.output.exists():
         p.error('Choose a new output directory; existing runs are preserved.')
-    train_docs, eval_docs = split_books(read_books(a.books))
+    if a.eval_books:
+        train_docs, eval_docs = read_books(a.books), read_books(a.eval_books)
+        if not train_docs or not eval_docs or {d for d,_ in train_docs} & {d for d,_ in eval_docs}:
+            p.error('Training and evaluation books must be nonempty and disjoint.')
+    else:
+        train_docs, eval_docs = split_books(read_books(a.books))
+    if a.prior_adapter:
+        config = json.loads((a.prior_adapter / 'adapter_config.json').read_text(encoding='utf-8'))
+        if config.get('base_model_name_or_path') != a.model:
+            p.error('Prior adapter base model differs from requested model.')
     import torch
     if not torch.cuda.is_available():
         raise SystemExit('CUDA GPU unavailable; no weights were trained.')
@@ -37,7 +48,7 @@ def main():
     if len(train) < 8 or not valid:
         raise SystemExit('Corpus is too small for this experiment. Add more books.')
     from low_vram import load_trainable
-    model, dtype = load_trainable(a.model,a.quantized)
+    model, dtype = load_trainable(a.model,a.quantized,a.prior_adapter)
     model.print_trainable_parameters()
     def collate(batch):
         n = max(len(x['input_ids']) for x in batch)
@@ -52,8 +63,11 @@ def main():
         remove_unused_columns=False, gradient_checkpointing=True,
         gradient_checkpointing_kwargs={'use_reentrant': False})
     trainer = Trainer(model=model, args=args, train_dataset=train, eval_dataset=valid, data_collator=collate)
-    with model.disable_adapter():
+    if a.prior_adapter:
         before = trainer.evaluate()['eval_loss']
+    else:
+        with model.disable_adapter():
+            before = trainer.evaluate()['eval_loss']
     trainer.train()
     after = trainer.evaluate()['eval_loss']
     if not all(math.isfinite(x) for x in (before, after)):

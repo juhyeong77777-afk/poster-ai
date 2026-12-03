@@ -5,7 +5,8 @@ from pathlib import Path
 
 def read_books(folder):
     books, seen = [], set()
-    for path in sorted(Path(folder).rglob('*')):
+    folder = Path(folder)
+    for path in ([folder] if folder.is_file() else sorted(folder.rglob('*'))):
         if not path.is_file() or path.is_symlink() or path.suffix.lower() not in {'.txt', '.md'}:
             continue
         if path.stat().st_size > 20 * 1024 * 1024:
