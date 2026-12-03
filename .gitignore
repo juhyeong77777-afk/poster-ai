@@ -17,3 +17,5 @@ training/holdout.jsonl
 *.gguf
 *.pt
 *.pth
+
+book_corpus/
